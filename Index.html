@@ -1,0 +1,484 @@
+```html
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vinamilk x Sting Vị Dâu 3D Showcase</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800;900&display=swap');
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            overflow: hidden;
+            background-color: #0f0f13;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            outline: none;
+        }
+        .glass-panel {
+            background: rgba(22, 22, 30, 0.75);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .glow-red {
+            box-shadow: 0 0 25px rgba(225, 6, 0, 0.4);
+        }
+        .badge-pulse {
+            animation: pulse-glow 2s infinite ease-in-out;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 0.8; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.05); }
+        }
+    </style>
+</head>
+<body class="text-white relative">
+
+    <!-- Canvas Container -->
+    <div id="webgl-container" class="w-full h-full absolute inset-0"></div>
+
+    <!-- Top Navigation / Header -->
+    <header class="absolute top-4 left-4 right-4 flex justify-between items-center z-10 pointer-events-none">
+        <div class="glass-panel px-5 py-3 rounded-2xl flex items-center gap-3 border-l-4 border-red-600 pointer-events-auto shadow-2xl">
+            <div class="w-10 h-10 rounded-xl bg-red-600 flex items-center justify-center font-black text-xl text-white shadow-lg">
+                V
+            </div>
+            <div>
+                <h1 class="font-extrabold text-lg tracking-wide bg-gradient-to-r from-white via-red-200 to-red-500 bg-clip-text text-transparent">
+                    VINAMILK × STING
+                </h1>
+                <p class="text-xs text-gray-400 font-medium">Sữa Tiệt Trùng Hương Dâu Sting • 180ml</p>
+            </div>
+        </div>
+
+        <div class="glass-panel px-4 py-2 rounded-xl text-xs font-semibold text-gray-300 pointer-events-auto hidden sm:flex items-center gap-2">
+            <i class="fa-solid fa-hand-pointer text-red-500 animate-bounce"></i>
+            <span>Xoay chuột để xem 360° | Cuộn để phóng to</span>
+        </div>
+    </header>
+
+    <!-- Bottom Camera & Feature Controls -->
+    <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-3 w-full max-w-md px-4 pointer-events-none">
+        <!-- Preset View Buttons -->
+        <div class="glass-panel p-1.5 rounded-2xl flex gap-1 pointer-events-auto shadow-2xl border border-white/10">
+            <button id="btn-front" class="px-4 py-2 rounded-xl text-xs font-bold transition-all bg-red-600 text-white shadow-md hover:bg-red-500 flex items-center gap-1.5">
+                <i class="fa-solid fa-cube"></i> Mặt Trước
+            </button>
+            <button id="btn-side" class="px-4 py-2 rounded-xl text-xs font-bold transition-all text-gray-300 hover:text-white hover:bg-white/10 flex items-center gap-1.5">
+                <i class="fa-solid fa-arrows-left-right"></i> Mặt Hông
+            </button>
+            <button id="btn-top" class="px-4 py-2 rounded-xl text-xs font-bold transition-all text-gray-300 hover:text-white hover:bg-white/10 flex items-center gap-1.5">
+                <i class="fa-solid fa-arrow-up text-xs"></i> Đỉnh Hộp
+            </button>
+            <button id="btn-rotate" class="px-4 py-2 rounded-xl text-xs font-bold transition-all text-gray-300 hover:text-white hover:bg-white/10 flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate text-red-400"></i> Xoay
+            </button>
+        </div>
+
+        <!-- Information Badge -->
+        <div class="glass-panel px-4 py-2 rounded-xl text-xs text-gray-300 flex items-center justify-between w-full pointer-events-auto">
+            <span class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-red-500 badge-pulse"></span>
+                <span class="font-semibold text-white">Năng Lượng Bứt Phá Từ Sữa</span>
+            </span>
+            <span class="text-red-400 font-bold">180 ml</span>
+        </div>
+    </div>
+
+    <!-- Floating Hotspot Info Modal (Interactive) -->
+    <div id="info-modal" class="absolute top-24 right-6 w-80 glass-panel p-5 rounded-2xl hidden z-20 transition-all transform scale-95 opacity-0 border-l-4 border-red-500 shadow-2xl">
+        <button id="close-modal" class="absolute top-3 right-3 text-gray-400 hover:text-white">
+            <i class="fa-solid fa-xmark text-base"></i>
+        </button>
+        <div id="modal-content">
+            <!-- Dynamic Content populated by raycaster -->
+        </div>
+    </div>
+
+    <script>
+        // WebGL & Three.js Global Variables
+        let scene, camera, renderer, controls;
+        let cartonGroup, milkBoxMesh;
+        let autoRotate = true;
+        let targetRotationY = 0;
+
+        // Texture Canvas Generators
+        function createFrontTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 2048;
+            const ctx = canvas.getContext('2d');
+
+            // 1. Background Gradient (Bright Red to Deep Crimson)
+            const bgGradient = ctx.createLinearGradient(0, 0, 0, 2048);
+            bgGradient.addColorStop(0, '#E60000');
+            bgGradient.addColorStop(0.5, '#CC0000');
+            bgGradient.addColorStop(1, '#990000');
+            ctx.fillStyle = bgGradient;
+            ctx.fillRect(0, 0, 1024, 2048);
+
+            // 2. Electric Lightning Streaks Background
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 50, 120, 0.35)';
+            // Pink Lightning shapes
+            ctx.beginPath();
+            ctx.moveTo(100, 0); ctx.lineTo(350, 600); ctx.lineTo(250, 620); ctx.lineTo(500, 1100);
+            ctx.lineTo(150, 1050); ctx.lineTo(600, 2048); ctx.lineTo(0, 2048); ctx.lineTo(0, 0);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 200, 0, 0.15)';
+            ctx.beginPath();
+            ctx.moveTo(924, 0); ctx.lineTo(700, 500); ctx.lineTo(800, 520); ctx.lineTo(550, 1200);
+            ctx.lineTo(850, 1150); ctx.lineTo(1024, 1800); ctx.lineTo(1024, 0);
+            ctx.fill();
+            ctx.restore();
+
+            // 3. Header - Vinamilk Logo
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 110px "Plus Jakarta Sans", sans-serif';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+            ctx.shadowBlur = 15;
+            ctx.fillText('Vinamilk', 512, 220);
+
+            ctx.shadowBlur = 0;
+            ctx.font = '800 42px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('EST 1976', 512, 290);
+
+            // 4. Center - STING Logo with Scorpion Crest
+            ctx.save();
+            ctx.translate(512, 680);
+
+            // Scorpion Silhouette / Emblem
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 18;
+            ctx.fillStyle = '#111111';
+            ctx.beginPath();
+            ctx.arc(0, -90, 160, 0.2 * Math.PI, 1.8 * Math.PI, false);
+            ctx.lineTo(120, -220);
+            ctx.lineTo(60, -180);
+            ctx.stroke();
+
+            // STING Text (Angular Stylized)
+            ctx.skew = function(x, y) { ctx.transform(1, y, x, 1, 0, 0); };
+            ctx.font = '900 170px "Impact", sans-serif';
+            ctx.fillStyle = '#111111';
+            ctx.fillText('STING', 10, 30); // Shadow outline
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillText('STING', 0, 20);
+            ctx.strokeStyle = '#E60000';
+            ctx.lineWidth = 8;
+            ctx.strokeText('STING', 0, 20);
+            ctx.restore();
+
+            // "VỊ DÂU" Badge
+            ctx.save();
+            ctx.fillStyle = '#FFD700';
+            ctx.font = '900 60px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('VỊ DÂU', 760, 780);
+            ctx.restore();
+
+            // 5. Lower Section - Milk Splash & Strawberries Graphics
+            // Pink Milk Splash Wave
+            ctx.save();
+            const splashGrad = ctx.createLinearGradient(0, 1100, 0, 1600);
+            splashGrad.addColorStop(0, '#FFAEC9');
+            splashGrad.addColorStop(1, '#FF6699');
+            ctx.fillStyle = splashGrad;
+
+            ctx.beginPath();
+            ctx.moveTo(0, 1350);
+            ctx.bezierCurveTo(200, 1200, 400, 1400, 512, 1250);
+            ctx.bezierCurveTo(650, 1100, 850, 1300, 1024, 1200);
+            ctx.lineTo(1024, 1850);
+            ctx.lineTo(0, 1850);
+            ctx.closePath();
+            ctx.fill();
+
+            // Strawberries (Canvas Art Drawing)
+            function drawStrawberry(x, y, scale, angle) {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(angle);
+                ctx.scale(scale, scale);
+
+                // Berry body
+                const berryGrad = ctx.createRadialGradient(-20, -20, 10, 0, 0, 120);
+                berryGrad.addColorStop(0, '#FF4D4D');
+                berryGrad.addColorStop(0.7, '#CC0000');
+                berryGrad.addColorStop(1, '#660000');
+                ctx.fillStyle = berryGrad;
+
+                ctx.beginPath();
+                ctx.moveTo(0, -80);
+                ctx.bezierCurveTo(90, -80, 110, 40, 0, 120);
+                ctx.bezierCurveTo(-110, 40, -90, -80, 0, -80);
+                ctx.fill();
+
+                // Yellow Seeds
+                ctx.fillStyle = '#FFEB3B';
+                for (let i = -50; i <= 50; i += 30) {
+                    for (let j = -40; j <= 80; j += 35) {
+                        if (Math.abs(i) + Math.abs(j) < 110) {
+                            ctx.beginPath();
+                            ctx.ellipse(i + (j % 2) * 10, j, 4, 7, 0.2, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                }
+
+                // Green Leaf Crown (Calyx)
+                ctx.fillStyle = '#2E7D32';
+                for (let a = 0; a < 5; a++) {
+                    ctx.beginPath();
+                    ctx.ellipse(0, -80, 20, 55, (a - 2) * 0.4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            drawStrawberry(400, 1250, 1.4, -0.2);
+            drawStrawberry(680, 1220, 1.6, 0.3);
+            ctx.restore();
+
+            // 6. Text Badges & Footer Information
+            // "NĂNG LƯỢNG BỨT PHÁ TỪ SỮA" slanted badge
+            ctx.save();
+            ctx.translate(280, 1420);
+            ctx.rotate(-0.08);
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.roundRect(-20, -45, 520, 90, 15);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 6;
+            ctx.stroke();
+
+            ctx.fillStyle = '#CC0000';
+            ctx.font = '900 34px "Plus Jakarta Sans", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('NĂNG LƯỢNG BỨT PHÁ', 240, -5);
+            ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('TỪ SỮA', 240, 30);
+            ctx.restore();
+
+            // Bottom Product Name
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 46px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('SỮA TIỆT TRÙNG', 70, 1780);
+            ctx.fillText('HƯƠNG DÂU STING', 70, 1840);
+
+            // Volume Label
+            ctx.textAlign = 'right';
+            ctx.font = '700 36px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('Thể tích thực', 950, 1780);
+            ctx.font = '900 58px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('180 ml', 950, 1845);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createSideTexture(isBack = false) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 2048;
+            const ctx = canvas.getContext('2d');
+
+            // Crimson Background
+            ctx.fillStyle = '#B30000';
+            ctx.fillRect(0, 0, 1024, 2048);
+
+            // Top Header Logo
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 70px "Plus Jakarta Sans", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Vinamilk', 512, 160);
+
+            if (!isBack) {
+                // Nutrition Table
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+                ctx.roundRect(80, 260, 864, 900, 20);
+                ctx.fill();
+
+                ctx.fillStyle = '#FFFFFF';
+                ctx.textAlign = 'left';
+                ctx.font = '800 48px "Plus Jakarta Sans", sans-serif';
+                ctx.fillText('THÔNG TIN DINH DƯỠNG', 120, 340);
+                ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
+                ctx.fillText('Trung bình trong 100ml:', 120, 400);
+
+                const items = [
+                    ['Năng lượng / Energy', '78.4 kcal'],
+                    ['Chất đạm / Protein', '2.7 g'],
+                    ['Chất béo / Fat', '2.0 g'],
+                    ['Cacbonhydrat / Carbohydrate', '12.4 g'],
+                    ['Vitamin B3', '1.4 mg'],
+                    ['Vitamin B6', '0.2 mg'],
+                    ['Taurine', '12 mg'],
+                    ['Canxi / Calcium', '90 mg']
+                ];
+
+                let yPos = 480;
+                items.forEach(([label, val]) => {
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(120, yPos + 15);
+                    ctx.lineTo(900, yPos + 15);
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = '600 34px "Plus Jakarta Sans", sans-serif';
+                    ctx.fillText(label, 120, yPos);
+                    ctx.textAlign = 'right';
+                    ctx.fillText(val, 900, yPos);
+                    ctx.textAlign = 'left';
+                    yPos += 75;
+                });
+
+                // Barcode Box at Bottom
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(150, 1500, 724, 320);
+
+                // Draw Barcode lines
+                ctx.fillStyle = '#000000';
+                let x = 190;
+                while (x < 830) {
+                    const width = Math.random() > 0.5 ? 8 : 4;
+                    ctx.fillRect(x, 1530, width, 200);
+                    x += width + Math.floor(Math.random() * 8) + 3;
+                }
+
+                ctx.fillStyle = '#000000';
+                ctx.font = '700 36px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('8 934673 508820', 512, 1780);
+            } else {
+                // Back Side Info (Ingredients & Safety)
+                ctx.fillStyle = '#FFFFFF';
+                ctx.textAlign = 'left';
+                ctx.font = '800 48px "Plus Jakarta Sans", sans-serif';
+                ctx.fillText('THÀNH PHẦN:', 100, 320);
+                
+                ctx.font = '500 36px "Plus Jakarta Sans", sans-serif';
+                const lines = [
+                    'Sữa (90%) (nước, sữa bột, chất béo sữa),',
+                    'đường tinh luyện, hương dâu tổng hợp,',
+                    'vitamin (B3, B6, B12), Taurine, chất điều',
+                    'chỉnh độ acid (330), màu thực phẩm tự nhiên.',
+                    '',
+                    'HƯỚNG DẪN SỬ DỤNG:',
+                    '• Ngon hơn khi uống lạnh.',
+                    '• Lắc đều trước khi sử dụng.',
+                    '• Bảo quản nơi khô ráo, thoáng mát.',
+                    '• Không dùng cho trẻ dưới 1 tuổi.'
+                ];
+
+                let y = 390;
+                lines.forEach(line => {
+                    ctx.fillText(line, 100, y);
+                    y += 55;
+                });
+
+                // Eco recycling icon text
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.font = '700 38px "Plus Jakarta Sans", sans-serif';
+                ctx.fillText('♻ BẢO VỆ MÔI TRƯỜNG', 100, 1600);
+                ctx.fillText('TETRA PAK - CHUẨN CHÂU ÂU', 100, 1680);
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createTopTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 1024;
+            const ctx = canvas.getContext('2d');
+
+            // Red Paper Fold Base
+            ctx.fillStyle = '#D60000';
+            ctx.fillRect(0, 0, 1024, 1024);
+
+            // Crease lines
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.moveTo(0, 512); ctx.lineTo(1024, 512);
+            ctx.moveTo(512, 0); ctx.lineTo(512, 1024);
+            ctx.stroke();
+
+            // Silver Foil Hole for Straw
+            ctx.save();
+            ctx.translate(320, 512);
+            const foilGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, 110);
+            foilGrad.addColorStop(0, '#FFFFFF');
+            foilGrad.addColorStop(0.5, '#CCCCCC');
+            foilGrad.addColorStop(0.8, '#888888');
+            foilGrad.addColorStop(1, '#444444');
+
+            ctx.fillStyle = foilGrad;
+            ctx.beginPath();
+            ctx.arc(0, 0, 110, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#222222';
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            ctx.restore();
+
+            // Expiry Date Stamp Text
+            ctx.fillStyle = '#000000';
+            ctx.font = '800 42px monospace';
+            ctx.fillText('NSX: 12/08/2026', 500, 480);
+            ctx.fillText('HSD: 12/08/2027', 500, 550);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function initScene() {
+            const container = document.getElementById('webgl-container');
+
+            // 1. Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#0f0f13');
+            scene.fog = new THREE.FogExp2('#0f0f13', 0.08);
+
+            // 2. Camera
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.5, 8);
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.1;
+            container.appendChild(renderer.domElement);
+
+            // 4. Orbit Controls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxDistance = 14;
+            controls.minDistance = 3.5;
+            controls.maxPolarAngle = Math.PI / 2 + 0.1; // Don't go far below ground
+
+            // 5. Studio Lighting Setup
+            const am
